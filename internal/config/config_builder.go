@@ -12,7 +12,22 @@ import (
 )
 
 const (
-	defaultConfigFile    = "$HOME/.config/veritas/config.yaml"
+	defaultConfigFile = "$HOME/.config/veritas/config.yaml"
+
+	localhost     = "127.0.0.1"
+	defaultPort   = 9001
+	defaultTtl    = 86_400
+	defaultLogLvl = "info"
+	defaultLogFmt = "text"
+
+	defautDbPath       = "$HOME/.local/share/veritas"
+	defaultBinPath     = "$HOME/.local/bin/veritas"
+	defaultEnvPath     = "$HOME/.local/share/veritas"
+	defaultLogPath     = "$HOME/.local/share/veritas"
+	defaultBlobPath    = "$HOME/.local/share/veritas/blobs"
+	defaultUploadPath  = "$HOME/.local/share/veritas/uploads"
+	defaultServicePath = "$HOME/.config/systemd/user"
+
 	VERITAS_DB_PATH      = "VERITAS_DB_PATH"
 	VERITAS_BIN_PATH     = "VERITAS_BIN_PATH"
 	VERITAS_ENV_PATH     = "VERITAS_ENV_PATH"
@@ -46,25 +61,23 @@ type Locations struct {
 	ServicePath string `yaml:"service"`
 }
 
-func newConfigBuilder() *ConfigBuilder {
+func (c *ConfigBuilder) new() {
 	locations := Locations{
-		DbPath:      "$HOME/.local/share/veritas",
-		BinPath:     "$HOME/.local/bin/veritas",
-		EnvPath:     "$HOME/.local/share/veritas",
-		LogPath:     "$HOME/.local/share/veritas",
-		BlobPath:    "$HOME/.local/share/veritas/blobs",
-		UploadPath:  "$HOME/.local/share/veritas/uploads",
-		ServicePath: "$HOME/.config/systemd/user",
+		DbPath:      defautDbPath,
+		BinPath:     defaultBinPath,
+		EnvPath:     defaultEnvPath,
+		LogPath:     defaultLogPath,
+		BlobPath:    defaultBlobPath,
+		UploadPath:  defaultUploadPath,
+		ServicePath: defaultServicePath,
 	}
 
-	return &ConfigBuilder{
-		Host:      "127.0.0.1",
-		Port:      9001,
-		UploadTTL: 86_400,
-		LogLevel:  "info",
-		LogFormat: "text",
-		Locations: locations,
-	}
+	c.Host = localhost
+	c.Port = defaultPort
+	c.UploadTTL = defaultTtl
+	c.LogLevel = defaultLogLvl
+	c.LogFormat = defaultLogFmt
+	c.Locations = locations
 }
 
 func (c *ConfigBuilder) build() *Config {
@@ -172,7 +185,7 @@ var ErrInvalidPort = errors.New("invalid port")
 
 func verifiedPort(port int) (uint16, error) {
 	if port < 0 || port > 65535 {
-		return 0, ErrInvalidPort
+		return defaultPort, ErrInvalidPort
 	}
 
 	if port < 1024 {
@@ -200,6 +213,21 @@ func parseEnvPath(path string) string {
 	}
 
 	prependSlash := path[0] == '/'
+	finalPath := recurseEnv(path)
+
+	if prependSlash {
+		return "/" + finalPath
+	}
+
+	return finalPath
+}
+
+func recurseEnv(path string) string {
+	// base case: no env var in parts
+	if !strings.Contains(path, "$") {
+		return path
+	}
+
 	parts := strings.Split(path, "/")
 
 	for i := range parts {
@@ -207,14 +235,12 @@ func parseEnvPath(path string) string {
 			var ok bool
 			parts[i], ok = os.LookupEnv(strings.TrimPrefix(parts[i], "$"))
 			if !ok {
-				// load() attempts to read it and it will fail there with file not exists
+				// fails where read, not here
 				return path
 			}
-		}
-	}
 
-	if prependSlash {
-		return "/" + filepath.Join(parts...)
+			return recurseEnv(filepath.Join(parts...))
+		}
 	}
 
 	return filepath.Join(parts...)

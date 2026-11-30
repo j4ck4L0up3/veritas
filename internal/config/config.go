@@ -15,7 +15,9 @@ type Config struct {
 // load config with predence of flags > env > yaml file > default
 func Load(flagConfig string) *Config {
 	var config *Config
-	builder := newConfigBuilder()
+	var builder *ConfigBuilder
+
+	builder.new()
 	log.Debug("config flag", flagConfig)
 
 	if flagConfig == "" {
