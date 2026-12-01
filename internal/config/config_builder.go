@@ -125,7 +125,7 @@ func (c *ConfigBuilder) loadYamlConfigFile(path string) error {
 	c.Locations.ServicePath = parseEnvPath(c.Locations.ServicePath)
 
 	// verify port
-	validPort, err := verifiedPort(c.Port)
+	validPort, err := verifiedPort(int(c.Port))
 	if errors.Is(err, ErrConflictingPort) {
 		log.Warn(err.Error())
 	} else if err != nil {
@@ -189,7 +189,7 @@ func (c *ConfigBuilder) setEnvOverrides() error {
 	return nil
 }
 
-func verifiedPort(port uint16) (uint16, error) {
+func verifiedPort(port int) (uint16, error) {
 	if port < 0 || port > 65535 {
 		return defaultPort, ErrInvalidPort
 	}
