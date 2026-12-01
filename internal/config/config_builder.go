@@ -42,6 +42,12 @@ const (
 	VERITAS_LOG_FORMAT   = "VERITAS_LOG_FORMAT"
 )
 
+var (
+	ErrConflictingPort = errors.New("port less than 1024, may conflict with existing services")
+	ErrInvalidPort     = errors.New("invalid port")
+	ErrEmptyConfigPath = errors.New("no configuration path available, using default")
+)
+
 type ConfigBuilder struct {
 	Host      string    `yaml:"host"`
 	Port      uint16    `yaml:"port"`
@@ -85,6 +91,10 @@ func (c *ConfigBuilder) build() *Config {
 }
 
 func (c *ConfigBuilder) loadYamlConfigFile(path string) error {
+	if path == "" {
+		return ErrEmptyConfigPath
+	}
+
 	yamlBytes, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -115,7 +125,7 @@ func (c *ConfigBuilder) loadYamlConfigFile(path string) error {
 	c.Locations.ServicePath = parseEnvPath(c.Locations.ServicePath)
 
 	// verify port
-	validPort, err := verifiedPort(int(c.Port))
+	validPort, err := verifiedPort(c.Port)
 	if errors.Is(err, ErrConflictingPort) {
 		log.Warn(err.Error())
 	} else if err != nil {
@@ -179,11 +189,7 @@ func (c *ConfigBuilder) setEnvOverrides() error {
 	return nil
 }
 
-// TODO: add checks for these errors
-var ErrConflictingPort = errors.New("port less than 1024, may conflict with existing services")
-var ErrInvalidPort = errors.New("invalid port")
-
-func verifiedPort(port int) (uint16, error) {
+func verifiedPort(port uint16) (uint16, error) {
 	if port < 0 || port > 65535 {
 		return defaultPort, ErrInvalidPort
 	}

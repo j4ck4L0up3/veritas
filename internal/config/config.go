@@ -20,16 +20,16 @@ func Load(flagConfig string) *Config {
 	builder.new()
 	log.Debug("config flag", flagConfig)
 
-	if flagConfig == "" {
-		configFile := getConfigPath()
-		log.Debug("configFile", configFile)
-		err := builder.loadYamlConfigFile(configFile)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				log.Warnf("config file does not exist at %s", configFile)
-			} else {
-				log.Fatalf("failed to load config file at %s: %v", configFile, err)
-			}
+	configFile := getConfigPath()
+	log.Debug("configFile", configFile)
+	err := builder.loadYamlConfigFile(configFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Warnf("config file does not exist at %s", configFile)
+		} else if errors.Is(err, ErrEmptyConfigPath) {
+			log.Warnf(err.Error())
+		} else {
+			log.Fatalf("failed to load config file at %s: %v", configFile, err)
 		}
 	}
 
@@ -37,13 +37,13 @@ func Load(flagConfig string) *Config {
 		log.Fatalf("failed to set environment overrides: %v", err)
 	}
 
-	if flagConfig != "" {
-		if err := builder.loadYamlConfigFile(flagConfig); err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				log.Warnf("config file does not exist at %s", flagConfig)
-			} else {
-				log.Fatalf("failed to load config file at %s: %v", flagConfig, err)
-			}
+	if err := builder.loadYamlConfigFile(flagConfig); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Warnf("config file does not exist at %s", flagConfig)
+		} else if errors.Is(err, ErrEmptyConfigPath) {
+			// do nothing, this is ok
+		} else {
+			log.Fatalf("failed to load config file at %s: %v", flagConfig, err)
 		}
 	}
 
