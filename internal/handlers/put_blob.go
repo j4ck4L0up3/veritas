@@ -193,7 +193,7 @@ func PutBlobStreamHandler(lgr logger.Logger, qry *db.Queries, cfg *config.Config
 
 			d, err := os.Open(dir)
 			if err != nil {
-				lgr.Errorf("unable to open directory for blob path: %v")
+				lgr.Errorf("unable to open directory for blob path: %v", err)
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}

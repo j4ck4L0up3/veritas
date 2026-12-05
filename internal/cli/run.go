@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/j4ck4L0up3/veritas/internal/config"
 	"github.com/j4ck4L0up3/veritas/internal/server"
 	"github.com/spf13/cobra"
 )
@@ -17,13 +18,17 @@ func newRunCommand(ctx context.Context) *cobra.Command {
 		Short: "run the server from CLI, creates default config on first run",
 		Long:  "Run the server from CLI, creates default config on first run.\nDefault server address is 127.0.0.1:9001 and default config location is ~/.config/veritas/config.yaml",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg := getConfig(configPath)
-			lgr := cfg.InitLogger(logPath)
+			flags := &config.Flags{
+				ConfigPathFlag: configPath,
+				LogPathFlag:    logPath,
+			}
+
+			cfg := getConfig(flags)
 
 			dbPath := filepath.Join(cfg.Locations.DbPath, "veritas.db")
 			qry := getDB(dbPath)
 
-			srvHandler := server.NewServerHandler(lgr, cfg, qry)
+			srvHandler := server.NewServerHandler(cfg.Slogger, cfg, qry)
 			srvr := server.New(cfg.Host, cfg.Port, srvHandler)
 
 			return server.Start(ctx, srvr)

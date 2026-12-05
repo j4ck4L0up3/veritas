@@ -67,8 +67,8 @@ func SetupCommands(
 	root.AddCommand(newRunCommand(ctx))
 }
 
-func getConfig(flagPath string) *config.Config {
-	cfg := config.Load(flagPath)
+func getConfig(flags *config.Flags) *config.Config {
+	cfg := config.Load(flags)
 
 	if err := os.MkdirAll(cfg.Locations.DbPath, os.FileMode(0o700)); err != nil {
 		log.Fatal(fmt.Sprintf("Error creating database directory: %v", err))

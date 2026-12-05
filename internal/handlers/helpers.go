@@ -128,7 +128,7 @@ func isValidDigest(uploadPath, digest string, lgr logger.Logger) (error, bool) {
 
 	f, err := os.Open(uploadPath)
 	if err != nil {
-		lgr.Errorf("unable to open upload file: &v", err)
+		lgr.Errorf("unable to open upload file: %v", err)
 		return err, false
 	}
 

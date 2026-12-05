@@ -4,15 +4,17 @@ import (
 	"charm.land/log/v2"
 	"errors"
 	"fmt"
+	"github.com/j4ck4L0up3/veritas/internal/logger"
 	"gopkg.in/yaml.v3"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
 
 const (
-	defaultConfigFile = "$HOME/.config/veritas/config.yaml"
+	defaultConfigFile = ".config/veritas/config.yaml"
 
 	localhost     = "127.0.0.1"
 	defaultPort   = 9001
@@ -20,13 +22,13 @@ const (
 	defaultLogLvl = "info"
 	defaultLogFmt = "text"
 
-	defautDbPath       = "$HOME/.local/share/veritas"
-	defaultBinPath     = "$HOME/.local/bin/veritas"
-	defaultEnvPath     = "$HOME/.local/share/veritas"
-	defaultLogPath     = "$HOME/.local/share/veritas"
-	defaultBlobPath    = "$HOME/.local/share/veritas/blobs"
-	defaultUploadPath  = "$HOME/.local/share/veritas/uploads"
-	defaultServicePath = "$HOME/.config/systemd/user"
+	defautDbPath       = ".local/share/veritas"
+	defaultBinPath     = ".local/bin/veritas"
+	defaultEnvPath     = ".local/share/veritas"
+	defaultLogPath     = ".local/share/veritas"
+	defaultBlobPath    = ".local/share/veritas/blobs"
+	defaultUploadPath  = ".local/share/veritas/uploads"
+	defaultServicePath = ".config/systemd/user"
 
 	VERITAS_DB_PATH      = "VERITAS_DB_PATH"
 	VERITAS_BIN_PATH     = "VERITAS_BIN_PATH"
@@ -49,11 +51,12 @@ var (
 )
 
 type ConfigBuilder struct {
-	Host      string    `yaml:"host"`
-	Port      uint16    `yaml:"port"`
-	UploadTTL uint64    `yaml:"upload_ttl"`
-	LogLevel  string    `yaml:"log_level"`
-	LogFormat string    `yaml:"log_format"`
+	Host      string `yaml:"host"`
+	Port      uint16 `yaml:"port"`
+	UploadTTL uint64 `yaml:"upload_ttl"`
+	LogLevel  string `yaml:"log_level"`
+	LogFormat string `yaml:"log_format"`
+	Slogger   logger.Logger
 	Locations Locations `yaml:"locations"`
 }
 
@@ -67,15 +70,20 @@ type Locations struct {
 	ServicePath string `yaml:"service"`
 }
 
-func (c *ConfigBuilder) new() {
+func (c *ConfigBuilder) new() error {
+	home, err := homeDir()
+	if err != nil {
+		return err
+	}
+
 	locations := Locations{
-		DbPath:      defautDbPath,
-		BinPath:     defaultBinPath,
-		EnvPath:     defaultEnvPath,
-		LogPath:     defaultLogPath,
-		BlobPath:    defaultBlobPath,
-		UploadPath:  defaultUploadPath,
-		ServicePath: defaultServicePath,
+		DbPath:      filepath.Join(home, defautDbPath),
+		BinPath:     filepath.Join(home, defaultBinPath),
+		EnvPath:     filepath.Join(home, defaultEnvPath),
+		LogPath:     filepath.Join(home, defaultLogPath),
+		BlobPath:    filepath.Join(home, defaultBlobPath),
+		UploadPath:  filepath.Join(home, defaultUploadPath),
+		ServicePath: filepath.Join(home, defaultServicePath),
 	}
 
 	c.Host = localhost
@@ -84,13 +92,15 @@ func (c *ConfigBuilder) new() {
 	c.LogLevel = defaultLogLvl
 	c.LogFormat = defaultLogFmt
 	c.Locations = locations
+
+	return nil
 }
 
 func (c *ConfigBuilder) build() *Config {
 	return &Config{ConfigBuilder: *c}
 }
 
-func (c *ConfigBuilder) loadYamlConfigFile(path string) error {
+func (c *ConfigBuilder) loadConfigFile(path string) error {
 	if path == "" {
 		return ErrEmptyConfigPath
 	}
@@ -189,6 +199,65 @@ func (c *ConfigBuilder) setEnvOverrides() error {
 	return nil
 }
 
+func (c *ConfigBuilder) loadFlags(flags *Flags) error {
+	if err := c.loadConfigFile(flags.ConfigPathFlag); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("config file does not exist at %s", flags.ConfigPathFlag)
+		} else if errors.Is(err, ErrEmptyConfigPath) {
+			// do nothing, this is ok
+		} else {
+			return fmt.Errorf(
+				"failed to load config file at %s: %v",
+				flags.ConfigPathFlag,
+				err,
+			)
+		}
+	}
+
+	if flags.LogPathFlag != "" {
+		c.Locations.LogPath = flags.LogPathFlag
+	}
+
+	return nil
+}
+
+func (c *ConfigBuilder) initLogger() error {
+	switch c.Locations.LogPath {
+	case "stdout":
+		c.Slogger = logger.New(os.Stdout, c.LogLevel, c.LogFormat)
+		return nil
+	case "stderr":
+		c.Slogger = logger.New(os.Stderr, c.LogLevel, c.LogFormat)
+		return nil
+	}
+
+	logFile, err := os.OpenFile(
+		c.Locations.LogPath,
+		os.O_WRONLY|os.O_CREATE,
+		0o200,
+	)
+
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf(
+			"unable to initialize logger from log file: %s",
+			err,
+		)
+	}
+
+	c.Slogger = logger.New(logFile, c.LogLevel, c.LogFormat)
+	return nil
+}
+
+func homeDir() (string, error) {
+	if h, err := os.UserHomeDir(); err == nil {
+		return h, nil
+	}
+	if u, err := user.Current(); err == nil && u.HomeDir != "" {
+		return u.HomeDir, nil
+	}
+	return "", errors.New("cannot determine home directory: set $HOME or %USERPROFILE%")
+}
+
 func verifiedPort(port int) (uint16, error) {
 	if port < 0 || port > 65535 {
 		return defaultPort, ErrInvalidPort
@@ -201,16 +270,21 @@ func verifiedPort(port int) (uint16, error) {
 	return uint16(port), nil
 }
 
-func getConfigPath() string {
-	if path := os.Getenv("VERITAS_CONFIG_PATH"); path != "" {
-		return parseEnvPath(path)
+func getConfigPath() (string, error) {
+	if configPath := os.Getenv("VERITAS_CONFIG_PATH"); configPath != "" {
+		return parseEnvPath(configPath), nil
 	}
 
-	if configPath := os.Getenv("XDG_CONFIG_HOME"); configPath != "" {
-		return parseEnvPath(fmt.Sprintf("%s/veritas/config.yaml", configPath))
+	if configPath, _ := os.UserConfigDir(); configPath != "" {
+		return parseEnvPath(fmt.Sprintf("%s/veritas/config.yaml", configPath)), nil
 	}
 
-	return parseEnvPath(defaultConfigFile)
+	home, err := homeDir()
+	if err != nil {
+		return "", nil
+	}
+
+	return parseEnvPath(filepath.Join(home, defaultConfigFile)), nil
 }
 
 func parseEnvPath(path string) string {

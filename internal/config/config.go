@@ -3,92 +3,64 @@ package config
 import (
 	"charm.land/log/v2"
 	"errors"
-	"github.com/j4ck4L0up3/veritas/internal/logger"
 	"os"
-	"path/filepath"
 )
 
 type Config struct {
 	ConfigBuilder
 }
 
+type Flags struct {
+	ConfigPathFlag string
+	LogPathFlag    string
+}
+
 // load config with predence of flags > env > yaml file > default
-func Load(flagConfig string) *Config {
+func Load(flags *Flags) *Config {
 	var config *Config
 	var builder *ConfigBuilder
 
-	builder.new()
-	log.Debug("config flag", flagConfig)
+	err := builder.new()
+	if err != nil {
+		log.Fatal("error", err.Error())
+	}
 
-	configFile := getConfigPath()
-	log.Debug("configFile", configFile)
-	err := builder.loadYamlConfigFile(configFile)
+	log.Debug("config-flag", flags.ConfigPathFlag)
+
+	configFile, err := getConfigPath()
+	if err != nil {
+		log.Warnf(
+			"Unable to load config file from expected locations. Will proceed to flags, then fallback to defaults where necessary: %v",
+			err,
+		)
+	}
+	log.Debug("config-file", configFile)
+
+	err = builder.loadConfigFile(configFile)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			log.Warnf("config file does not exist at %s", configFile)
+			log.Info("run 'veritas init config' to generate a default config file")
 		} else if errors.Is(err, ErrEmptyConfigPath) {
-			log.Warnf(err.Error())
+			log.Warn(err.Error())
 		} else {
-			log.Fatalf("failed to load config file at %s: %v", configFile, err)
+			log.Fatalf("error: failed to load config file at %s: %v", configFile, err)
 		}
 	}
 
 	if err := builder.setEnvOverrides(); err != nil {
-		log.Fatalf("failed to set environment overrides: %v", err)
+		log.Fatalf("error: failed to set environment overrides: %v", err)
 	}
 
-	if err := builder.loadYamlConfigFile(flagConfig); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			log.Warnf("config file does not exist at %s", flagConfig)
-		} else if errors.Is(err, ErrEmptyConfigPath) {
-			// do nothing, this is ok
-		} else {
-			log.Fatalf("failed to load config file at %s: %v", flagConfig, err)
-		}
+	if err := builder.loadFlags(flags); err != nil {
+		log.Fatal("error", err)
+	}
+
+	if err := builder.initLogger(); err != nil {
+		log.Fatal("error", err.Error())
 	}
 
 	config = builder.build()
 
 	return config
-}
-
-func (cfg *Config) InitLogger(path string) logger.Logger {
-	var lgr logger.Logger
-	var logPath string
-
-	switch path {
-	case "stdout":
-		lgr = logger.New(os.Stdout, cfg.LogLevel, cfg.LogFormat)
-		return lgr
-	case "stderr":
-		lgr = logger.New(os.Stderr, cfg.LogLevel, cfg.LogFormat)
-		return lgr
-	case "":
-		switch cfg.Locations.LogPath {
-		case "stdout":
-			lgr = logger.New(os.Stdout, cfg.LogLevel, cfg.LogFormat)
-			return lgr
-		case "stderr":
-			lgr = logger.New(os.Stderr, cfg.LogLevel, cfg.LogFormat)
-			return lgr
-		default:
-			logPath = filepath.Join(cfg.Locations.LogPath, "veritas.log")
-		}
-	default:
-		logPath = path
-	}
-
-	logFile, err := os.OpenFile(
-		logPath,
-		os.O_WRONLY|os.O_CREATE,
-		0o200,
-	)
-
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Fatalf("something went wrong while initializing logger from log file: %s", err)
-	}
-
-	lgr = logger.New(logFile, cfg.LogLevel, cfg.LogFormat)
-
-	return lgr
 }

@@ -1,25 +1,23 @@
 package config
 
 import (
-	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
-func setParseEnvHelper(t *testing.T) {
+func setParseEnvHelper(t *testing.T) string {
 	t.Helper()
-	err := os.Setenv("HOME2", "/home/user")
-	assert.NoError(t, err)
+	home := t.TempDir()
 
-	err = os.Setenv("LOCAL", "$HOME2/.local")
-	assert.NoError(t, err)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("LOCAL", filepath.Join(home, ".local"))
+	t.Setenv("PROJECTS", "projects")
+	t.Setenv("VERITAS", "bin/veritas")
 
-	err = os.Setenv("PROJECTS", "projects")
-	assert.NoError(t, err)
-
-	err = os.Setenv("VERITAS", "bin/veritas")
-	assert.NoError(t, err)
+	return home
 }
 
 func TestVerifiedPort(t *testing.T) {
@@ -62,7 +60,7 @@ func TestVerifiedPort(t *testing.T) {
 }
 
 func TestParseEnvPath(t *testing.T) {
-	setParseEnvHelper(t)
+	home := setParseEnvHelper(t)
 
 	tests := []struct {
 		name     string
@@ -77,18 +75,18 @@ func TestParseEnvPath(t *testing.T) {
 		},
 		{
 			name:     "env prepended path",
-			input:    "$HOME2/bin/veritas",
-			expected: "/home/user/bin/veritas",
+			input:    "$HOME/bin/veritas",
+			expected: filepath.Join(home, "bin/veritas"),
 		},
 		{
 			name:     "env var in middle of path",
-			input:    "/home/user/$PROJECTS/veritas",
-			expected: "/home/user/projects/veritas",
+			input:    filepath.Join(home, "$PROJECTS/veritas"),
+			expected: filepath.Join(home, "projects/veritas"),
 		},
 		{
 			name:     "env path containing env path",
 			input:    "$LOCAL/bin/veritas",
-			expected: "/home/user/.local/bin/veritas",
+			expected: filepath.Join(home, ".local/bin/veritas"),
 		},
 		{
 			name:     "env does not exist",
@@ -104,18 +102,4 @@ func TestParseEnvPath(t *testing.T) {
 			assert.Equal(t, tt.expected, got)
 		})
 	}
-
-	t.Cleanup(func() {
-		err := os.Unsetenv("HOME2")
-		assert.NoError(t, err)
-
-		err = os.Unsetenv("LOCAL")
-		assert.NoError(t, err)
-
-		err = os.Unsetenv("VERITAS")
-		assert.NoError(t, err)
-
-		err = os.Unsetenv("PROJECTS")
-		assert.NoError(t, err)
-	})
 }
