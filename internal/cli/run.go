@@ -40,7 +40,7 @@ func newRunCommand(ctx context.Context) *cobra.Command {
 		"config",
 		"c",
 		"",
-		"provide a config file for the registry server instance, default",
+		"provide a config file for the registry server instance. Default location: ~/.config/veritas/config.yaml",
 	)
 
 	runCmd.Flags().StringVarP(
