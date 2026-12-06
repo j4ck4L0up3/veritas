@@ -1,23 +1,307 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func setParseEnvHelper(t *testing.T) string {
+func setHomeEnvHelper(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("LOCAL", filepath.Join(home, ".local"))
-	t.Setenv("PROJECTS", "projects")
-	t.Setenv("VERITAS", "bin/veritas")
 
 	return home
+}
+
+func setValidConfigEnv(t *testing.T, home string) {
+	t.Helper()
+
+	t.Setenv(VERITAS_DB_PATH, filepath.Join(home, ".veritas/db"))
+	t.Setenv(VERITAS_BIN_PATH, filepath.Join(home, ".veritas/bin"))
+	t.Setenv(VERITAS_ENV_PATH, filepath.Join(home, ".veritas/env"))
+	t.Setenv(VERITAS_LOG_PATH, filepath.Join(home, ".veritas/log"))
+	t.Setenv(VERITAS_BLOB_PATH, filepath.Join(home, ".veritas/blob"))
+	t.Setenv(VERITAS_UPLOAD_PATH, filepath.Join(home, ".veritas/upload"))
+	t.Setenv(VERITAS_SERVICE_PATH, filepath.Join(home, ".veritas/services"))
+}
+
+func setInvalidConfigEnv(t *testing.T) {
+	t.Helper()
+
+	t.Setenv(VERITAS_DB_PATH, "db path")
+	t.Setenv(VERITAS_BIN_PATH, "bin path")
+	t.Setenv(VERITAS_ENV_PATH, "env path")
+	t.Setenv(VERITAS_LOG_PATH, "log path")
+	t.Setenv(VERITAS_BLOB_PATH, "blob path")
+	t.Setenv(VERITAS_UPLOAD_PATH, "upload path")
+	t.Setenv(VERITAS_SERVICE_PATH, "service path")
+}
+
+func setParseEnvHelper(t *testing.T) {
+	t.Helper()
+
+	t.Setenv("LOCAL", "$HOME/.local")
+	t.Setenv("PROJECTS", "projects")
+	t.Setenv("VERITAS", "bin/veritas")
+}
+
+func setValidFullConfigFile(t *testing.T, pathArgs ...string) {
+	t.Helper()
+	contents := `---
+host: "127.0.0.1"
+port: 9002
+upload_ttl: 86_400
+log_level: "debug"
+log_format: "json"
+locations:
+  db: ".veritas/db"
+  bin: ".veritas/bin"
+  env: ".veritas"
+  logs: ".veritas"
+  blobs: ".veritas/blobs"
+  uploads: ".veritas/uploads"
+  service: ".veritas/service"`
+
+	path := filepath.Join(pathArgs...)
+
+	err := os.MkdirAll(filepath.Dir(path), os.FileMode(0o700))
+	require.NoError(t, err)
+
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+
+	_, err = f.WriteString(contents)
+	require.NoError(t, err)
+	require.NoError(t, f.Sync())
+}
+
+func setValidPartialConfigFile(t *testing.T, pathArgs ...string) {
+	t.Helper()
+	contents := `---
+host: "127.0.0.1"
+log_level: "debug"
+log_format: "json"
+locations:
+  db: ".veritas/db"
+  blobs: ".veritas/blobs"
+  uploads: ".veritas/uploads"
+  service: ".veritas/service"`
+
+	path := filepath.Join(pathArgs...)
+
+	err := os.MkdirAll(filepath.Dir(path), os.FileMode(0o700))
+	require.NoError(t, err)
+
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+
+	_, err = f.WriteString(contents)
+	require.NoError(t, err)
+	require.NoError(t, f.Sync())
+}
+
+func setInvalidConfigFile(t *testing.T, pathArgs ...string) {
+	t.Helper()
+	contents := `---
+host: 127001
+port: "9002"
+upload_ttl: 86_400
+log_level: "cool" 
+log_format: "json"
+locations:
+  db: ".veritas /db"
+  bin: ".veritas bin"
+  env: ".veritas"
+  logs: ".veritas"
+  blobs: ".veritas/blobs"
+  uploads: ".veritas/uploads"
+  service: ".veritas/service"`
+
+	path := filepath.Join(pathArgs...)
+
+	err := os.MkdirAll(filepath.Dir(path), os.FileMode(0o700))
+	require.NoError(t, err)
+
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+
+	_, err = f.WriteString(contents)
+	require.NoError(t, err)
+	require.NoError(t, f.Sync())
+}
+
+func TestNoConfig(t *testing.T) {
+	var builder *ConfigBuilder
+	assert.PanicsWithError(t, ErrNoConfig.Error(), func() { builder.build() })
+}
+
+func TestDefaultConfig(t *testing.T) {
+	home := setHomeEnvHelper(t)
+	var builder ConfigBuilder
+
+	builder.new(home)
+	assert.NotNil(t, builder)
+
+	config := builder.build()
+	assert.NotNil(t, config)
+
+	assert.NotNil(t, config.Host)
+	assert.NotNil(t, config.Port)
+	assert.NotNil(t, config.UploadTTL)
+	assert.NotNil(t, config.LogLevel)
+	assert.NotNil(t, config.LogFormat)
+
+	assert.NotNil(t, config.Locations)
+	assert.NotNil(t, config.Locations.DbPath)
+	assert.NotNil(t, config.Locations.BinPath)
+	assert.NotNil(t, config.Locations.EnvPath)
+	assert.NotNil(t, config.Locations.LogPath)
+	assert.NotNil(t, config.Locations.BlobPath)
+	assert.NotNil(t, config.Locations.UploadPath)
+	assert.NotNil(t, config.Locations.ServicePath)
+}
+
+func TestLoadValidFullConfigFileFromDefaultPath(t *testing.T) {
+	home := setHomeEnvHelper(t)
+	setValidFullConfigFile(t, home, defaultConfigFile)
+
+	var builder ConfigBuilder
+
+	err := builder.loadDefaultConfigFile(home)
+	assert.NoError(t, err)
+
+	config := builder.build()
+	assert.NotNil(t, config)
+
+	assert.Equal(t, "127.0.0.1", config.Host)
+	assert.Equal(t, uint16(9002), config.Port)
+	assert.Equal(t, uint64(86_400), config.UploadTTL)
+	assert.Equal(t, "debug", config.LogLevel)
+	assert.Equal(t, "json", config.LogFormat)
+
+	assert.Equal(t, ".veritas/db", config.Locations.DbPath)
+	assert.Equal(t, ".veritas/bin", config.Locations.BinPath)
+	assert.Equal(t, ".veritas", config.Locations.EnvPath)
+	assert.Equal(t, ".veritas", config.Locations.LogPath)
+	assert.Equal(t, ".veritas/blobs", config.Locations.BlobPath)
+	assert.Equal(t, ".veritas/uploads", config.Locations.UploadPath)
+	assert.Equal(t, ".veritas/service", config.Locations.ServicePath)
+}
+
+func TestLoadValidPartialConfigFileFromDefaultPath(t *testing.T) {
+	home := setHomeEnvHelper(t)
+	setValidPartialConfigFile(t, home, defaultConfigFile)
+
+	var builder ConfigBuilder
+
+	err := builder.loadDefaultConfigFile(home)
+	assert.NoError(t, err)
+
+	config := builder.build()
+	assert.NotNil(t, config)
+
+	assert.Equal(t, "127.0.0.1", config.Host)
+	assert.Equal(t, uint16(0), config.Port)
+	assert.Equal(t, uint64(0), config.UploadTTL)
+	assert.Equal(t, "debug", config.LogLevel)
+	assert.Equal(t, "json", config.LogFormat)
+
+	assert.Equal(t, ".veritas/db", config.Locations.DbPath)
+	assert.Equal(t, "", config.Locations.BinPath)
+	assert.Equal(t, "", config.Locations.EnvPath)
+	assert.Equal(t, "", config.Locations.LogPath)
+	assert.Equal(t, ".veritas/blobs", config.Locations.BlobPath)
+	assert.Equal(t, ".veritas/uploads", config.Locations.UploadPath)
+	assert.Equal(t, ".veritas/service", config.Locations.ServicePath)
+}
+
+func TestInvalidConfigFileFromDefaultPath(t *testing.T) {
+	home := setHomeEnvHelper(t)
+	setInvalidConfigFile(t, home, defaultConfigFile)
+
+	var builder ConfigBuilder
+
+	err := builder.loadDefaultConfigFile(home)
+	assert.Error(t, err)
+}
+
+func TestValidFullConfigFileFromUserPath(t *testing.T) {
+	_ = setHomeEnvHelper(t)
+	configPath, err := os.UserConfigDir()
+	assert.NoError(t, err)
+	setValidFullConfigFile(t, configPath, "veritas", "config.yaml")
+
+	var builder ConfigBuilder
+
+	err = builder.loadUserConfigFile()
+	assert.NoError(t, err)
+
+	config := builder.build()
+	assert.NotNil(t, config)
+
+	assert.Equal(t, "127.0.0.1", config.Host)
+	assert.Equal(t, uint16(9002), config.Port)
+	assert.Equal(t, uint64(86_400), config.UploadTTL)
+	assert.Equal(t, "debug", config.LogLevel)
+	assert.Equal(t, "json", config.LogFormat)
+
+	assert.Equal(t, ".veritas/db", config.Locations.DbPath)
+	assert.Equal(t, ".veritas/bin", config.Locations.BinPath)
+	assert.Equal(t, ".veritas", config.Locations.EnvPath)
+	assert.Equal(t, ".veritas", config.Locations.LogPath)
+	assert.Equal(t, ".veritas/blobs", config.Locations.BlobPath)
+	assert.Equal(t, ".veritas/uploads", config.Locations.UploadPath)
+	assert.Equal(t, ".veritas/service", config.Locations.ServicePath)
+}
+
+func TestValidPartialConfigFileFromUserPath(t *testing.T) {
+	_ = setHomeEnvHelper(t)
+	configPath, err := os.UserConfigDir()
+	assert.NoError(t, err)
+	setValidPartialConfigFile(t, configPath, "veritas", "config.yaml")
+
+	var builder ConfigBuilder
+
+	err = builder.loadUserConfigFile()
+	assert.NoError(t, err)
+
+	config := builder.build()
+	assert.NotNil(t, config)
+
+	assert.Equal(t, "127.0.0.1", config.Host)
+	assert.Equal(t, uint16(0), config.Port)
+	assert.Equal(t, uint64(0), config.UploadTTL)
+	assert.Equal(t, "debug", config.LogLevel)
+	assert.Equal(t, "json", config.LogFormat)
+
+	assert.Equal(t, ".veritas/db", config.Locations.DbPath)
+	assert.Equal(t, "", config.Locations.BinPath)
+	assert.Equal(t, "", config.Locations.EnvPath)
+	assert.Equal(t, "", config.Locations.LogPath)
+	assert.Equal(t, ".veritas/blobs", config.Locations.BlobPath)
+	assert.Equal(t, ".veritas/uploads", config.Locations.UploadPath)
+	assert.Equal(t, ".veritas/service", config.Locations.ServicePath)
+}
+
+func TestInvalidConfigFileFromUserPath(t *testing.T) {
+	_ = setHomeEnvHelper(t)
+	configPath, err := os.UserConfigDir()
+	assert.NoError(t, err)
+	setInvalidConfigFile(t, configPath, "veritas", "config.yaml")
+
+	var builder ConfigBuilder
+
+	err = builder.loadUserConfigFile()
+	assert.Error(t, err)
 }
 
 func TestVerifiedPort(t *testing.T) {
@@ -60,7 +344,8 @@ func TestVerifiedPort(t *testing.T) {
 }
 
 func TestParseEnvPath(t *testing.T) {
-	home := setParseEnvHelper(t)
+	home := setHomeEnvHelper(t)
+	setParseEnvHelper(t)
 
 	tests := []struct {
 		name     string

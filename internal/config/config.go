@@ -1,9 +1,11 @@
 package config
 
 import (
-	"charm.land/log/v2"
 	"errors"
+	"fmt"
 	"os"
+
+	"charm.land/log/v2"
 )
 
 type Config struct {
@@ -18,33 +20,53 @@ type Flags struct {
 // load config with predence of flags > env > yaml file > default
 func Load(flags *Flags) *Config {
 	var config *Config
-	var builder *ConfigBuilder
+	var builder ConfigBuilder
 
-	err := builder.new()
+	home, err := homeDir()
 	if err != nil {
-		log.Fatal("error", err.Error())
+		log.Fatalf("error: failed to get home directory: %v", err.Error())
 	}
 
-	log.Debug("config-flag", flags.ConfigPathFlag)
+	builder.new(home)
 
-	configFile, err := getConfigPath()
-	if err != nil {
-		log.Warnf(
-			"Unable to load config file from expected locations. Will proceed to flags, then fallback to defaults where necessary: %v",
-			err,
-		)
-	}
-	log.Debug("config-file", configFile)
-
-	err = builder.loadConfigFile(configFile)
+	err = builder.loadDefaultConfigFile(home)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			log.Warnf("config file does not exist at %s", configFile)
+			log.Warn("default config file does not exist")
 			log.Info("run 'veritas init config' to generate a default config file")
 		} else if errors.Is(err, ErrEmptyConfigPath) {
-			log.Warn(err.Error())
+			log.Warn(err.Error(), "path", fmt.Sprint("~/", defaultConfigFile))
 		} else {
-			log.Fatalf("error: failed to load config file at %s: %v", configFile, err)
+			log.Fatalf("error: failed to load config file: %v", err)
+		}
+	}
+
+	err = builder.loadUserConfigFile()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Warn("user config file does not exist")
+			log.Info("run 'veritas init config' to generate a default config file")
+		} else if errors.Is(err, ErrEmptyConfigPath) {
+			log.Warn(err.Error(), "path", "XDG_CONFIG_HOME/veritas/config.yaml")
+		} else {
+			log.Fatalf("error: failed to load config file: %v", err)
+		}
+	}
+
+	err = builder.loadEnvFile()
+	if err != nil {
+		log.Fatalf("error: failed to load .env file: %v", err)
+	}
+
+	err = builder.loadEnvConfigFile()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Warn("VERITAS_CONFIG_PATH does not exist")
+			log.Info("run 'veritas init config' to generate a default config file")
+		} else if errors.Is(err, ErrEmptyConfigPath) {
+			log.Warn(err.Error(), "path", "VERITAS_CONFIG_PATH")
+		} else {
+			log.Fatalf("error: failed to load VERITAS_CONFIG_PATH: %v", err)
 		}
 	}
 
@@ -53,11 +75,11 @@ func Load(flags *Flags) *Config {
 	}
 
 	if err := builder.loadFlags(flags); err != nil {
-		log.Fatal("error", err)
+		log.Fatal(err.Error())
 	}
 
 	if err := builder.initLogger(); err != nil {
-		log.Fatal("error", err.Error())
+		log.Fatal(err.Error())
 	}
 
 	config = builder.build()

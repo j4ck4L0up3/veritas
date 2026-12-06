@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/j4ck4L0up3/veritas/internal/logger"
+	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
 	"os"
 	"os/user"
@@ -23,13 +24,14 @@ const (
 	defaultLogFmt = "text"
 
 	defautDbPath       = ".local/share/veritas"
-	defaultBinPath     = ".local/bin/veritas"
-	defaultEnvPath     = ".local/share/veritas"
+	defaultBinPath     = ".local/bin"
+	defaultEnvPath     = ".config/veritas"
 	defaultLogPath     = ".local/share/veritas"
 	defaultBlobPath    = ".local/share/veritas/blobs"
 	defaultUploadPath  = ".local/share/veritas/uploads"
 	defaultServicePath = ".config/systemd/user"
 
+	VERITAS_CONFIG_PATH  = "VERITAS_CONFIG_PATH"
 	VERITAS_DB_PATH      = "VERITAS_DB_PATH"
 	VERITAS_BIN_PATH     = "VERITAS_BIN_PATH"
 	VERITAS_ENV_PATH     = "VERITAS_ENV_PATH"
@@ -42,12 +44,30 @@ const (
 	VERITAS_PORT         = "VERITAS_PORT"
 	VERITAS_LOG_LEVEL    = "VERITAS_LOG_LEVEL"
 	VERITAS_LOG_FORMAT   = "VERITAS_LOG_FORMAT"
+
+	defaultEnvFileContents = `
+	# Customizable veritas environment variables
+	# Uncomment to override; paths are directories only
+	# VERITAS_DB_PATH = ".local/share/veritas"
+	# VERITAS_BIN_PATH = ".local/bin"
+	# VERITAS_ENV_PATH = ".config/veritas"
+	# VERITAS_LOG_PATH = ".local/share/veritas"
+	# VERITAS_BLOB_PATH = ".local/share/veritas/blobs"
+	# VERITAS_UPLOAD_PATH = ".local/share/veritas/uploads"
+	# VERITAS_SERVICE_PATH = ".config/systemd/user"
+	# VERITAS_UPLOAD_TTL = "86400"
+	# VERITAS_HOST = "127.0.0.1"
+	# VERITAS_PORT = "9001"
+	# VERITAS_LOG_LEVEL = "info"
+	# VERITAS_LOG_FORMAT = "text"
+	`
 )
 
 var (
 	ErrConflictingPort = errors.New("port less than 1024, may conflict with existing services")
 	ErrInvalidPort     = errors.New("invalid port")
-	ErrEmptyConfigPath = errors.New("no configuration path available, using default")
+	ErrEmptyConfigPath = errors.New("no configuration path provided, loading defaults as needed")
+	ErrNoConfig        = errors.New("no configuration found")
 )
 
 type ConfigBuilder struct {
@@ -70,12 +90,7 @@ type Locations struct {
 	ServicePath string `yaml:"service"`
 }
 
-func (c *ConfigBuilder) new() error {
-	home, err := homeDir()
-	if err != nil {
-		return err
-	}
-
+func (c *ConfigBuilder) new(home string) {
 	locations := Locations{
 		DbPath:      filepath.Join(home, defautDbPath),
 		BinPath:     filepath.Join(home, defaultBinPath),
@@ -92,12 +107,52 @@ func (c *ConfigBuilder) new() error {
 	c.LogLevel = defaultLogLvl
 	c.LogFormat = defaultLogFmt
 	c.Locations = locations
+}
+
+func (c *ConfigBuilder) build() *Config {
+	if c == nil {
+		panic(ErrNoConfig)
+	}
+
+	return &Config{ConfigBuilder: *c}
+}
+
+func (c *ConfigBuilder) loadDefaultConfigFile(home string) error {
+	path := parseEnvPath(filepath.Join(home, defaultConfigFile))
+
+	if err := c.loadConfigFile(path); err != nil {
+		return err
+	}
 
 	return nil
 }
 
-func (c *ConfigBuilder) build() *Config {
-	return &Config{ConfigBuilder: *c}
+func (c *ConfigBuilder) loadEnvConfigFile() error {
+	if configPath := os.Getenv(VERITAS_CONFIG_PATH); configPath != "" {
+		path := parseEnvPath(configPath)
+
+		if err := c.loadConfigFile(path); err != nil {
+			return err
+		}
+
+		return nil
+	}
+
+	return ErrEmptyConfigPath
+}
+
+func (c *ConfigBuilder) loadUserConfigFile() error {
+	if configPath, _ := os.UserConfigDir(); configPath != "" {
+		path := parseEnvPath(filepath.Join(configPath, "veritas", "config.yaml"))
+
+		if err := c.loadConfigFile(path); err != nil {
+			return err
+		}
+
+		return nil
+	}
+
+	return ErrEmptyConfigPath
 }
 
 func (c *ConfigBuilder) loadConfigFile(path string) error {
@@ -143,6 +198,37 @@ func (c *ConfigBuilder) loadConfigFile(path string) error {
 	}
 
 	c.Port = validPort
+
+	return nil
+}
+
+func (c *ConfigBuilder) loadEnvFile() error {
+	envPath := filepath.Join(c.Locations.EnvPath, ".env")
+
+	if err := godotenv.Load(envPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	} else if errors.Is(err, os.ErrNotExist) {
+		log.Infof("no env found at %s; creating default env file at that location now", envPath)
+
+		err := os.MkdirAll(filepath.Dir(envPath), os.FileMode(0o700))
+		if err != nil {
+			return err
+		}
+
+		f, err := os.Create(envPath)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := f.Close(); err != nil {
+				log.Errorf("unable to close .env file at %s", envPath)
+			}
+		}()
+
+		if _, err := f.Write([]byte(defaultEnvFileContents)); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
@@ -202,12 +288,12 @@ func (c *ConfigBuilder) setEnvOverrides() error {
 func (c *ConfigBuilder) loadFlags(flags *Flags) error {
 	if err := c.loadConfigFile(flags.ConfigPathFlag); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("config file does not exist at %s", flags.ConfigPathFlag)
+			return fmt.Errorf("error: config file does not exist at %s", flags.ConfigPathFlag)
 		} else if errors.Is(err, ErrEmptyConfigPath) {
 			// do nothing, this is ok
 		} else {
 			return fmt.Errorf(
-				"failed to load config file at %s: %v",
+				"error: failed to load config file at %s: %v",
 				flags.ConfigPathFlag,
 				err,
 			)
@@ -232,14 +318,14 @@ func (c *ConfigBuilder) initLogger() error {
 	}
 
 	logFile, err := os.OpenFile(
-		c.Locations.LogPath,
+		filepath.Join(c.Locations.LogPath, "veritas.log"),
 		os.O_WRONLY|os.O_CREATE,
 		0o200,
 	)
 
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf(
-			"unable to initialize logger from log file: %s",
+			"error: unable to initialize logger from log file: %s",
 			err,
 		)
 	}
@@ -268,23 +354,6 @@ func verifiedPort(port int) (uint16, error) {
 	}
 
 	return uint16(port), nil
-}
-
-func getConfigPath() (string, error) {
-	if configPath := os.Getenv("VERITAS_CONFIG_PATH"); configPath != "" {
-		return parseEnvPath(configPath), nil
-	}
-
-	if configPath, _ := os.UserConfigDir(); configPath != "" {
-		return parseEnvPath(fmt.Sprintf("%s/veritas/config.yaml", configPath)), nil
-	}
-
-	home, err := homeDir()
-	if err != nil {
-		return "", nil
-	}
-
-	return parseEnvPath(filepath.Join(home, defaultConfigFile)), nil
 }
 
 func parseEnvPath(path string) string {
