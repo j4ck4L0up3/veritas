@@ -44,7 +44,7 @@ func NewServerHandler(
 func Start(ctx context.Context, server *http.Server) error {
 	errChan := make(chan error, 1)
 	go func() {
-		log.Info(fmt.Sprintf("Starting veritas server at http://%s...", server.Addr))
+		log.Info(fmt.Sprintf("starting veritas server at http://%s...", server.Addr))
 		if err := server.ListenAndServe(); !errors.Is(
 			err, http.ErrServerClosed,
 		) {
@@ -63,7 +63,7 @@ func Start(ctx context.Context, server *http.Server) error {
 	case err := <-errChan:
 		return err
 	case <-sigCtx.Done():
-		log.Info("Received termination signal, shutting down...")
+		log.Info("received termination signal, shutting down...")
 	}
 
 	shutDownCtx, cancel := context.WithTimeout(
@@ -79,6 +79,6 @@ func Start(ctx context.Context, server *http.Server) error {
 		return err
 	}
 
-	log.Info("Veritas server exited gracefully.")
+	log.Info("veritas server exited gracefully.")
 	return nil
 }
