@@ -202,26 +202,28 @@ func (c *ConfigBuilder) loadConfigFile(path string) error {
 	return nil
 }
 
-func (c *ConfigBuilder) loadEnvFile() error {
-	envPath := filepath.Join(c.Locations.EnvPath, ".env")
+func (c *ConfigBuilder) loadEnvFile(path string) error {
+	if path == "" {
+		return ErrEmptyConfigPath
+	}
 
-	if err := godotenv.Load(envPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := godotenv.Load(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	} else if errors.Is(err, os.ErrNotExist) {
-		log.Infof("no env found at %s; creating default env file at that location now", envPath)
+		log.Infof("no env found at %s; creating default env file at that location now", path)
 
-		err := os.MkdirAll(filepath.Dir(envPath), os.FileMode(0o700))
+		err := os.MkdirAll(filepath.Dir(path), os.FileMode(0o700))
 		if err != nil {
 			return err
 		}
 
-		f, err := os.Create(envPath)
+		f, err := os.Create(path)
 		if err != nil {
 			return err
 		}
 		defer func() {
 			if err := f.Close(); err != nil {
-				log.Errorf("unable to close .env file at %s", envPath)
+				log.Errorf("unable to close .env file at %s", path)
 			}
 		}()
 

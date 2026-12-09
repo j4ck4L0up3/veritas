@@ -53,7 +53,7 @@ func Load(flags *Flags) *Config {
 		}
 	}
 
-	err = builder.loadEnvFile()
+	err = builder.loadEnvFile(builder.Locations.EnvPath)
 	if err != nil {
 		log.Fatalf("error: failed to load .env file: %v", err)
 	}

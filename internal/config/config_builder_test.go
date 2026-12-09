@@ -304,6 +304,49 @@ func TestInvalidConfigFileFromUserPath(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestLoadValidEnvFile(t *testing.T) {
+	var builder ConfigBuilder
+
+	p := filepath.Join(t.TempDir(), ".env")
+	require.NoError(t, os.WriteFile(p, []byte("VERITAS_PORT=9001\n"), 0o600))
+
+	t.Setenv("VERITAS_PORT", "") // saves original, restores after test
+	os.Unsetenv("VERITAS_PORT")  // Load skips vars already set
+
+	require.NoError(t, builder.loadEnvFile(p))
+	assert.Equal(t, "9001", os.Getenv("VERITAS_PORT"))
+}
+
+func TestLoadEnvMissingInEnvFile(t *testing.T) {
+	var builder ConfigBuilder
+
+	p := filepath.Join(t.TempDir(), "nope.env")
+	assert.NoError(t, builder.loadEnvFile(p)) // missing = fine
+}
+
+func TestLoadEnvFileDoesNotOverrideExisting(t *testing.T) {
+	var builder ConfigBuilder
+
+	p := filepath.Join(t.TempDir(), ".env")
+	require.NoError(t, os.WriteFile(p, []byte("VERITAS_PORT=9001\n"), 0o600))
+
+	t.Setenv("VERITAS_PORT", "1234") // already set
+
+	require.NoError(t, builder.loadEnvFile(p))
+	assert.Equal(t, "1234", os.Getenv("VERITAS_PORT"))
+}
+
+func TestLoadEnvFileMissingPath(t *testing.T) {
+	var builder ConfigBuilder
+
+	assert.Equal(t, ErrEmptyConfigPath, builder.loadEnvFile(""))
+}
+
+// TODO: make validatePath helper first
+func TestValidSetEnvOverrides(t *testing.T) {}
+
+func TestInvalidSetEnvOverrides(t *testing.T) {}
+
 func TestVerifiedPort(t *testing.T) {
 	tests := []struct {
 		name         string
