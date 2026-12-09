@@ -29,4 +29,8 @@ func addRoutes(
 		"PUT /v2/{repo}/blobs/uploads/{id}",
 		handlers.PutBlobStreamHandler(lgr, qry, cfg),
 	)
+	mux.Handle(
+		"PUT /v2/{repo}/manifests/{reference}",
+		handlers.PutManifestHandler(lgr, qry, cfg),
+	)
 }
