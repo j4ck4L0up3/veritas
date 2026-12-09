@@ -64,7 +64,7 @@ func Load(flags *Flags) *Config {
 			log.Warn("VERITAS_CONFIG_PATH does not exist")
 			log.Info("run 'veritas init config' to generate a default config file")
 		} else if errors.Is(err, ErrEmptyConfigPath) {
-			log.Warn(err.Error(), "path", "VERITAS_CONFIG_PATH")
+			log.Warn(err.Error(), "path_not_found_in", "VERITAS_CONFIG_PATH")
 		} else {
 			log.Fatalf("error: failed to load VERITAS_CONFIG_PATH: %v", err)
 		}

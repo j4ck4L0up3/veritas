@@ -23,13 +23,13 @@ const (
 	defaultLogLvl = "info"
 	defaultLogFmt = "text"
 
-	defautDbPath       = ".local/share/veritas"
-	defaultBinPath     = ".local/bin"
-	defaultEnvPath     = ".config/veritas"
-	defaultLogPath     = ".local/share/veritas"
+	defaultDbPath      = ".local/share/veritas/veritas.db"
+	defaultBinPath     = ".local/bin/veritas"
+	defaultEnvPath     = ".config/veritas/.env"
+	defaultLogPath     = ".local/share/veritas/veritas.log"
 	defaultBlobPath    = ".local/share/veritas/blobs"
 	defaultUploadPath  = ".local/share/veritas/uploads"
-	defaultServicePath = ".config/systemd/user"
+	defaultServicePath = ".config/systemd/user/veritas.service"
 
 	VERITAS_CONFIG_PATH  = "VERITAS_CONFIG_PATH"
 	VERITAS_DB_PATH      = "VERITAS_DB_PATH"
@@ -92,7 +92,7 @@ type Locations struct {
 
 func (c *ConfigBuilder) new(home string) {
 	locations := Locations{
-		DbPath:      filepath.Join(home, defautDbPath),
+		DbPath:      filepath.Join(home, defaultDbPath),
 		BinPath:     filepath.Join(home, defaultBinPath),
 		EnvPath:     filepath.Join(home, defaultEnvPath),
 		LogPath:     filepath.Join(home, defaultLogPath),
@@ -320,7 +320,7 @@ func (c *ConfigBuilder) initLogger() error {
 	}
 
 	logFile, err := os.OpenFile(
-		filepath.Join(c.Locations.LogPath, "veritas.log"),
+		c.Locations.LogPath,
 		os.O_WRONLY|os.O_CREATE,
 		0o200,
 	)

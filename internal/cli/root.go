@@ -1,10 +1,12 @@
 package cli
 
 import (
-	"charm.land/log/v2"
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+
+	"charm.land/log/v2"
 
 	"github.com/j4ck4L0up3/veritas/db"
 	"github.com/j4ck4L0up3/veritas/internal/config"
@@ -70,7 +72,7 @@ func SetupCommands(
 func getConfig(flags *config.Flags) *config.Config {
 	cfg := config.Load(flags)
 
-	if err := os.MkdirAll(cfg.Locations.DbPath, os.FileMode(0o700)); err != nil {
+	if err := os.MkdirAll(filepath.Dir(cfg.Locations.DbPath), os.FileMode(0o700)); err != nil {
 		log.Fatal(fmt.Sprintf("Error creating database directory: %v", err))
 	}
 

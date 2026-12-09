@@ -25,7 +25,7 @@ func newRunCommand(ctx context.Context) *cobra.Command {
 
 			cfg := getConfig(flags)
 
-			dbPath := filepath.Join(cfg.Locations.DbPath, "veritas.db")
+			dbPath := filepath.Join(cfg.Locations.DbPath)
 			qry := getDB(dbPath)
 
 			srvHandler := server.NewServerHandler(cfg.Slogger, cfg, qry)
