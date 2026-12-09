@@ -310,8 +310,9 @@ func TestLoadValidEnvFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), ".env")
 	require.NoError(t, os.WriteFile(p, []byte("VERITAS_PORT=9001\n"), 0o600))
 
-	t.Setenv("VERITAS_PORT", "") // saves original, restores after test
-	os.Unsetenv("VERITAS_PORT")  // Load skips vars already set
+	t.Setenv("VERITAS_PORT", "")       // saves original, restores after test
+	err := os.Unsetenv("VERITAS_PORT") // Load skips vars already set
+	require.NoError(t, err)
 
 	require.NoError(t, builder.loadEnvFile(p))
 	assert.Equal(t, "9001", os.Getenv("VERITAS_PORT"))
@@ -361,6 +362,7 @@ func TestVerifiedPort(t *testing.T) {
 			expectedErr:  ErrConflictingPort,
 		},
 		{name: "minimum valid port", port: 1024, expectedPort: 1024, expectedErr: nil},
+
 		{name: "maximum valid port", port: 65535, expectedPort: 65535, expectedErr: nil},
 		{
 			name:         "negative invalid port",
