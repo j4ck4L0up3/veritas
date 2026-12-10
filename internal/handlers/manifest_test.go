@@ -37,16 +37,16 @@ func TestValidateMediaType(t *testing.T) {
 		{
 			name:     "no media type",
 			input:    "",
-			expected: ErrNoMediaType,
+			expected: ErrNoManifestMediaType,
 		},
 		{
 			name:     "invalid media type",
 			input:    "invalid/media-type",
-			expected: ErrInvalidMediaType,
+			expected: ErrInvalidManifestMediaType,
 		},
 	}
 
 	for _, tt := range tests {
-		assert.Equal(t, tt.expected, validateMediaType(tt.input))
+		assert.Equal(t, tt.expected, validateManifestMediaType(tt.input))
 	}
 }
